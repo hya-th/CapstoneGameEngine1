@@ -1,0 +1,69 @@
+{
+    "result": "PASS",
+    "cueCount": 399,
+    "styles": 4,
+    "simultaneousMixedGroups": 25,
+    "maxBeatDistance": 0.0,
+    "segments": [
+        {
+            "start": 0.0,
+            "end": 7.999333381652832,
+            "meanExplosionError": 0.0018736720085144044,
+            "maxExplosionError": 0.0025260448455810549,
+            "maxPresentationDelay": 0.013301849365234375,
+            "audioClockDelta": -4.831949951267234e-8,
+            "frames": 3048,
+            "fired": 6,
+            "observed": 4,
+            "active": 4
+        },
+        {
+            "start": 76.0,
+            "end": 112.00999450683594,
+            "meanExplosionError": 0.0028911647386848928,
+            "maxExplosionError": 0.008091211318969727,
+            "maxPresentationDelay": 0.02099609375,
+            "audioClockDelta": 0.0000054931642807787288,
+            "frames": 8487,
+            "fired": 67,
+            "observed": 66,
+            "active": 8
+        },
+        {
+            "start": 140.0,
+            "end": 147.99932861328126,
+            "meanExplosionError": 0.002802508184686303,
+            "maxExplosionError": 0.007844924926757813,
+            "maxPresentationDelay": 0.020843505859375,
+            "audioClockDelta": 0.000004720051947515458,
+            "frames": 2783,
+            "fired": 8,
+            "observed": 7,
+            "active": 5
+        },
+        {
+            "start": 220.0,
+            "end": 227.99932861328126,
+            "meanExplosionError": 0.0027835171204060318,
+            "maxExplosionError": 0.0075571537017822269,
+            "maxPresentationDelay": 0.0145416259765625,
+            "audioClockDelta": 0.000025553385057719424,
+            "frames": 2433,
+            "fired": 14,
+            "observed": 12,
+            "active": 9
+        },
+        {
+            "start": 251.0,
+            "end": 261.0719909667969,
+            "meanExplosionError": 0.0062886872328817848,
+            "maxExplosionError": 0.006289005279541016,
+            "maxPresentationDelay": 0.019287109375,
+            "audioClockDelta": 0.000002115885308739962,
+            "frames": 3263,
+            "fired": 3,
+            "observed": 3,
+            "active": 0
+        }
+    ]
+}

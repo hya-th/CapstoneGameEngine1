@@ -1,0 +1,9 @@
+duration=261.072
+end=261.072
+frames=60984
+captures=53
+fired=399
+observed=399
+checkedParticles=1828300
+minimumDepth=120.000
+depthViolations=0
