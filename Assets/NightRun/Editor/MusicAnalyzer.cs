@@ -25,6 +25,22 @@ namespace NightRun.Editor
             clip.LoadAudioData();
             float[] interleaved = new float[clip.samples * clip.channels];
             if (!clip.GetData(interleaved, 0)) throw new InvalidOperationException("AudioClip PCM samples are not available.");
+            // Average 0.5 s RMS dBFS windows across both channels. Silence is
+            // floored at -80 dBFS; the shorter last window is duration-weighted.
+            int dbWindowSamples=Math.Max(1,clip.frequency/2);
+            float dbWindowSeconds=dbWindowSamples/(float)clip.frequency;
+            var dbWindows=new List<float>();double weightedDb=0;
+            for(int start=0;start<clip.samples;start+=dbWindowSamples)
+            {
+                int count=Math.Min(dbWindowSamples,clip.samples-start);double squares=0;
+                for(int sample=0;sample<count;sample++)
+                    for(int channel=0;channel<clip.channels;channel++)
+                    {float v=interleaved[(start+sample)*clip.channels+channel];squares+=v*v;}
+                double rmsLevel=Math.Sqrt(squares/(count*(double)clip.channels));
+                float db=(float)Math.Max(-80,20*Math.Log10(Math.Max(.0001,rmsLevel)));
+                dbWindows.Add(db);weightedDb+=db*count;
+            }
+            float averageDb=(float)(weightedDb/clip.samples);
             int samples = (int)(clip.length * Rate);
             var mono = new float[samples];
             for (int i=0; i<samples; i++)
@@ -188,16 +204,17 @@ namespace NightRun.Editor
             map.lowStrength=lowStrengths.ToArray();
             map.lowTimes=lowTimes.ToArray();
             map.keyOnsets=keyTimes.ToArray();map.keyStrength=keyValues.ToArray();map.keyEnergy=keyEnergies.ToArray();
+            map.dbWindowSeconds=dbWindowSeconds;map.averageDb=averageDb;map.dbWindows=dbWindows.ToArray();
             show.beatMap=map;show.previewStart=0;
             EditorUtility.SetDirty(map);EditorUtility.SetDirty(show);
             EditorSceneManager.MarkSceneDirty(show.gameObject.scene);
             EditorSceneManager.SaveScene(show.gameObject.scene);AssetDatabase.SaveAssets();
             Directory.CreateDirectory("Documentation");
-            File.WriteAllText("Documentation/music-analysis.json",JsonUtility.ToJson(new AnalysisReport{clip=clip.name,duration=clip.length,bpm=bestBpm,offset=bestOffset,score=(float)bestScore,beats=map.beats,energy=map.energy,strength=map.strength,onsets=map.onsets,lowTimes=map.lowTimes,lowStrength=map.lowStrength,keyOnsets=map.keyOnsets,keyStrength=map.keyStrength,keyEnergy=map.keyEnergy},true));
+            File.WriteAllText("Documentation/music-analysis.json",JsonUtility.ToJson(new AnalysisReport{clip=clip.name,duration=clip.length,bpm=bestBpm,offset=bestOffset,score=(float)bestScore,beats=map.beats,energy=map.energy,strength=map.strength,onsets=map.onsets,lowTimes=map.lowTimes,lowStrength=map.lowStrength,keyOnsets=map.keyOnsets,keyStrength=map.keyStrength,keyEnergy=map.keyEnergy,dbWindowSeconds=map.dbWindowSeconds,averageDb=map.averageDb,dbWindows=map.dbWindows},true));
             Debug.Log($"Analyzed {clip.name}: {clip.length:F3}s, {bestBpm:F3} BPM, phase {bestOffset:F3}s, {beats.Count} beats; fit {bestScore:F3}.");
         }
 
-        [Serializable] class AnalysisReport {public string clip;public float duration,bpm,offset,score;public float[] beats,energy,strength,onsets,lowTimes,lowStrength,keyOnsets,keyStrength,keyEnergy;}
+        [Serializable] class AnalysisReport {public string clip;public float duration,bpm,offset,score,dbWindowSeconds,averageDb;public float[] beats,energy,strength,onsets,lowTimes,lowStrength,keyOnsets,keyStrength,keyEnergy,dbWindows;}
         // Walk back from the flux peak to its leading edge (up to 50 ms).
         static int AttackStart(float[] curve,int peak)
         {

@@ -37,7 +37,7 @@ namespace NightRun
             {
                 var g=glints[i];float age=show.Playhead-g.born;
                 if(age>=2.8f){Destroy(g.go);glints.RemoveAt(i);continue;}
-                var c=g.color;c.a=Mathf.Clamp01((1-age/2.8f)*.7f);
+                var c=g.color;c.a=Mathf.Clamp01((1-age/2.8f)*.7f)*BeatChoreography.SeamFade(g.born,show.Playhead);
                 g.block.SetColor("_Color",c);g.go.GetComponent<Renderer>().SetPropertyBlock(g.block);
             }
         }

@@ -29,20 +29,54 @@ namespace NightRun.Editor
                 float launch=c.explosionTime-c.flightTime;
                 if(launch<previous || launch<0)throw new Exception("Launch order is invalid.");
                 previous=launch;
-                var times=c.pattern=="keyboard-accent"?s.beatMap.keyOnsets:c.pattern.StartsWith("low-")?s.beatMap.lowTimes:s.beatMap.beats;
+                var pattern=c.pattern.StartsWith("quiet-")?c.pattern.Substring(6):c.pattern.StartsWith("loud-")?c.pattern.Substring(5):c.pattern;
+                var times=pattern=="keyboard-accent"?s.beatMap.keyOnsets:pattern.StartsWith("low-")?s.beatMap.lowTimes:s.beatMap.beats;
                 if(times==null || times.Length==0)throw new Exception("Missing event analysis.");
                 float distance=times.Min(b=>Mathf.Abs(b+s.musicTimingOffset-c.explosionTime));
                 maxBeatDistance=Mathf.Max(distance,maxBeatDistance);
                 if(distance>.001f)throw new Exception("Cue does not match its measured audio event.");
                 if(c.height<18 || c.height>40 || c.size<.5 || c.size>1.5)throw new Exception("Cue is outside stage limits.");
             }
+            var chronological=cues.OrderBy(c=>c.explosionTime).ToArray();
+            int quietCount=0,loudCount=0;float prior=-100;bool previousQuiet=false;
+            foreach(var c in chronological)
+            {
+                if(c.explosionTime>=17f)break;
+                bool quiet=s.beatMap.DbAt(c.explosionTime)<s.beatMap.averageDb;
+                if(quiet)
+                {
+                    quietCount++;
+                    if(c.color!=new Color(.2f,.85f,1f) || c.size!=.58f || c.style!=0 || c.explosionTime-prior<2.199f)
+                        throw new Exception("Below-average cue violates the single-color, small, slow rule.");
+                }
+                else {loudCount++;float gap=c.explosionTime-prior;bool sameLoudBurst=!previousQuiet && Mathf.Abs(gap)<.0001f;
+                    if(c.size<.95f || (!sameLoudBurst && gap<(previousQuiet?2.199f:.379f)))throw new Exception("Above-average cue violates the size or transition-gap rule.");}
+                prior=c.explosionTime;previousQuiet=quiet;
+            }
+            if(quietCount==0 || loudCount==0)throw new Exception("Both decibel regimes should be represented in the opening.");
+            var opening=BeatChoreography.GenerateDecibel(s.beatMap,s.Duration,s.choreographySeed,s.musicTimingOffset).Where(c=>c.explosionTime<17).ToArray();
+            var later=LegacyBeatChoreography.Generate(s.beatMap,s.Duration,s.choreographySeed,s.musicTimingOffset).Where(c=>c.explosionTime>=17.9f).ToArray();
+            foreach(var c in later)
+                if(c.explosionTime<18.1f && c.explosionTime-c.flightTime<17.05f)c.flightTime=c.explosionTime-17.05f;
+            string Signature(FireworkCue c)=>$"{c.explosionTime:R}|{c.flightTime:R}|{c.position}|{c.height:R}|{c.size:R}|{c.style}|{c.color}|{c.drift:R}|{c.seed}|{c.pattern}";
+            if(!cues.Where(c=>c.explosionTime<17).Select(Signature).SequenceEqual(opening.Select(Signature)) ||
+               !cues.Where(c=>c.explosionTime>=17).Select(Signature).SequenceEqual(later.Select(Signature)))
+                throw new Exception("The combined cues do not match the source arrangements.");
+            var boundary=cues.OrderBy(c=>c.explosionTime).Where(c=>c.explosionTime>14 && c.explosionTime<19).ToArray();
+            if(boundary.Length<4 || boundary[2].explosionTime-boundary[1].explosionTime>=boundary[1].explosionTime-boundary[0].explosionTime ||
+               boundary[3].explosionTime-boundary[2].explosionTime>=boundary[2].explosionTime-boundary[1].explosionTime)
+                throw new Exception("The seam intervals do not gradually accelerate.");
+            if(boundary.Any(c=>c.explosionTime>=17 && c.explosionTime-c.flightTime<17))
+                throw new Exception("A post-seam rocket launches before the boundary.");
+            if(BeatChoreography.SeamFade(14.26f,16.45f)>.001f || BeatChoreography.SeamFade(16.56f,17f)>.001f)
+                throw new Exception("A previous tail can remain at the transition.");
             var first=cues.Select(c=>$"{c.explosionTime:F5},{c.position},{c.style},{c.size:F5}").ToArray();
             s.BuildCues();
             if(!first.SequenceEqual(s.Cues.Select(c=>$"{c.explosionTime:F5},{c.position},{c.style},{c.size:F5}")))throw new Exception("Choreography changes on restart.");
             if(cues.Select(c=>c.style).Distinct().Count()!=4)throw new Exception("Missing firework variation.");
             Directory.CreateDirectory("Documentation");
-            File.WriteAllLines("Documentation/choreography.csv",new[]{"explosion_seconds,launch_seconds,style,x,z,height,size,flight_seconds,pattern"}.Concat(cues.OrderBy(c=>c.explosionTime).Select(c=>FormattableString.Invariant($"{c.explosionTime:F4},{c.explosionTime-c.flightTime:F4},{c.style},{c.position.x:F2},{c.position.z:F2},{c.height:F2},{c.size:F3},{c.flightTime:F3},{c.pattern}"))));
-            return $"PASS: {cues.Count} cues; all on their analyzed audio events (max {maxBeatDistance:F6}s); four styles; launch order, stage bounds and deterministic replay validated.";
+            File.WriteAllLines("Documentation/choreography.csv",new[]{"explosion_seconds,launch_seconds,dbfs,regime,style,x,z,height,size,flight_seconds,pattern"}.Concat(cues.OrderBy(c=>c.explosionTime).Select(c=>FormattableString.Invariant($"{c.explosionTime:F4},{c.explosionTime-c.flightTime:F4},{s.beatMap.DbAt(c.explosionTime):F2},{(s.beatMap.DbAt(c.explosionTime)<s.beatMap.averageDb?"quiet":"loud")},{c.style},{c.position.x:F2},{c.position.z:F2},{c.height:F2},{c.size:F3},{c.flightTime:F3},{c.pattern}"))));
+            return $"PASS: {cues.Count} cues; opening {quietCount} below and {loudCount} at/above {s.beatMap.averageDb:F2} dBFS; event alignment, seam fade and accelerating gaps validated.";
         }
 
         public static string StartPlaybackCheck()

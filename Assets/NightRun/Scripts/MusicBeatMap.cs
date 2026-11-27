@@ -23,5 +23,17 @@ namespace NightRun
         public float[] keyStrength;
         public float[] keyEnergy;
         public float[] onsets;
+        // RMS dBFS in consecutive windows and their duration-weighted arithmetic mean.
+        public float dbWindowSeconds;
+        public float averageDb;
+        public float[] dbWindows;
+
+        public float DbAt(float time)
+        {
+            if (dbWindows == null || dbWindows.Length == 0 || dbWindowSeconds <= 0)
+                throw new System.InvalidOperationException("Analyze the BGM to create its decibel map.");
+            int index = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(0,time) / dbWindowSeconds), 0, dbWindows.Length - 1);
+            return dbWindows[index];
+        }
     }
 }

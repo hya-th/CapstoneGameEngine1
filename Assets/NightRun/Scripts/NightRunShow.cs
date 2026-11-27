@@ -83,6 +83,9 @@ namespace NightRun
         readonly Dictionary<ParticleSystem,float> explosionTargets = new Dictionary<ParticleSystem,float>();
         readonly Dictionary<ParticleSystem,float> simulationTimes = new Dictionary<ParticleSystem,float>();
         readonly Dictionary<ParticleSystem,float> retirementTimes = new Dictionary<ParticleSystem,float>();
+        readonly Dictionary<ParticleSystem,float> seamFadeOrigins = new Dictionary<ParticleSystem,float>();
+        MaterialPropertyBlock seamFadeBlock;
+        static readonly int ShowFadeId = Shader.PropertyToID("_ShowFade");
         readonly ParticleSystem.Particle[] observedParticles = new ParticleSystem.Particle[1000];
         float totalExplosionError;
         double origin;
@@ -116,6 +119,11 @@ namespace NightRun
             cues.Clear();
             if (beatMap && beatMap.clip == bgm && beatMap.beats != null && beatMap.beats.Length > 0)
             {
+                if(beatMap.dbWindows==null || beatMap.dbWindows.Length==0 || beatMap.dbWindowSeconds<=0)
+                {
+                    Debug.LogError("BGM decibel data is missing. Run Night Run > Analyze BGM and rebuild choreography.");
+                    return;
+                }
                 cues.AddRange(BeatChoreography.Generate(beatMap,Duration,choreographySeed,musicTimingOffset));
                 return;
             }
@@ -208,6 +216,7 @@ namespace NightRun
             explosionTargets.Clear();
             simulationTimes.Clear();
             retirementTimes.Clear();
+            seamFadeOrigins.Clear();
             IsPlaying = false; IsPaused = false;
             flash = 0;
         }
@@ -244,6 +253,8 @@ namespace NightRun
                 // frame-time clock can run it ahead or behind the audio timeline.
                 if(dt>0) AdvanceParticles(root,dt);
                 simulationTimes[root]=Playhead;
+                if(seamFadeOrigins.TryGetValue(root,out float fadeOrigin))
+                    SetSeamFade(root,BeatChoreography.SeamFade(fadeOrigin,Playhead));
                 if(explosionTargets.TryGetValue(root,out float expected))
                 {
                     var explosion=root.subEmitters.GetSubEmitterSystem(0);
@@ -282,6 +293,8 @@ namespace NightRun
             if (pools[style].Count > 0) ps = pools[style].Dequeue();
             else { ps = Instantiate(fireworks[style], transform); styles[ps] = style; }
             ps.gameObject.SetActive(true);
+            SetSeamFade(ps,1);
+            if(cue.explosionTime>=11 && cue.explosionTime<17)seamFadeOrigins[ps]=cue.explosionTime;
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             // The entire effect stays beyond the skyline at z=85, including burst spread.
             Vector3 launchPosition = new Vector3(cue.position.x, 2, 120);
@@ -361,9 +374,21 @@ namespace NightRun
         void ReturnToPool(ParticleSystem ps)
         {
             if (!ps) return;
+            seamFadeOrigins.Remove(ps);
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             ps.gameObject.SetActive(false);
             pools[styles[ps]].Enqueue(ps);
+        }
+
+        void SetSeamFade(ParticleSystem root,float alpha)
+        {
+            if(seamFadeBlock==null)seamFadeBlock=new MaterialPropertyBlock();
+            foreach(var renderer in root.GetComponentsInChildren<ParticleSystemRenderer>(true))
+            {
+                renderer.GetPropertyBlock(seamFadeBlock);
+                seamFadeBlock.SetFloat(ShowFadeId,alpha);
+                renderer.SetPropertyBlock(seamFadeBlock);
+            }
         }
 
         void PlayExplosion(Vector3 position, int seed)

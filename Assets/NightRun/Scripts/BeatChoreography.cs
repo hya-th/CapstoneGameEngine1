@@ -8,7 +8,42 @@ namespace NightRun
     {
         public static List<FireworkCue> Generate(MusicBeatMap map, float duration, int seed, float offset)
         {
+            // Classify by explosion time, not launch time: a rocket for a post-17s
+            // explosion can launch before the boundary without being lost.
+            var opening=GenerateDecibel(map,duration,seed,offset);
+            var later=LegacyBeatChoreography.Generate(map,duration,seed,offset);
+            opening.RemoveAll(c=>c.explosionTime>=17f);
+            later.RemoveAll(c=>c.explosionTime<17f);
+            // Leave space after the final quiet cue, then resume on the measured
+            // attack around 17.97 s. The two closely spaced earlier attacks are
+            // intentionally omitted to ramp up rather than jump immediately.
+            later.RemoveAll(c=>c.explosionTime<17.9f);
+            foreach(var c in later)
+            {
+                // A post-boundary burst must not launch through the quiet opening.
+                if(c.explosionTime<18.1f && c.explosionTime-c.flightTime<17.05f)
+                    c.flightTime=c.explosionTime-17.05f;
+            }
+            opening.AddRange(later);
+            opening.Sort((a,b)=>(a.explosionTime-a.flightTime).CompareTo(b.explosionTime-b.flightTime));
+            return opening;
+        }
+
+        // Affect only tails born around the splice, without changing the rest of the show.
+        public static float SeamFade(float explosionTime,float now)
+        {
+            if(explosionTime>=11 && explosionTime<16)
+                return 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(15.35f,16.45f,now));
+            if(explosionTime>=16 && explosionTime<17)
+                return 1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(16.70f,17.00f,now));
+            return 1;
+        }
+
+        public static List<FireworkCue> GenerateDecibel(MusicBeatMap map, float duration, int seed, float offset)
+        {
             var result=new List<FireworkCue>();
+            if(map.dbWindows==null || map.dbWindows.Length==0 || map.dbWindowSeconds<=0)
+                throw new InvalidOperationException("Analyze the BGM before playing the decibel-based show.");
             var rng=new System.Random(seed);
             int previousPattern=-1, previousStyle=-1;
             Color[] palette={new Color(.2f,.85f,1),new Color(1,.25f,.55f),new Color(.62f,.35f,1),new Color(1,.64f,.2f),new Color(.4f,1,.68f)};
@@ -101,13 +136,54 @@ namespace NightRun
                     lastKey=t;
                 }
             }
+            // Supply beat-aligned candidates in both regimes; the decibel gate below
+            // decides the appearance and minimum gap at the explosion time.
+            for(int i=0;i<map.beats.Length;i++)
+            {
+                float t=map.beats[i]+offset;
+                if(t<2 || t>duration-9)continue;
+                result.Add(new FireworkCue { explosionTime=t, position=new Vector3(Range(rng,-22,22),0,12),
+                    height=Range(rng,22,37),size=1,style=i%4,color=palette[i%palette.Length],
+                    flightTime=Range(rng,1.05f,1.55f),drift=Range(rng,-2,2),seed=(uint)rng.Next(1,int.MaxValue),pattern="loud-beat" });
+            }
             // Three different forms on one measured final beat, at different heights.
             int last=Array.FindLastIndex(map.beats,t=>t+offset<=duration-6.5f);
             if(last>=0)
                 for(int j=0;j<3;j++)result.Add(new FireworkCue{explosionTime=map.beats[last]+offset,position=new Vector3((j-1)*20,0,12+j*3),height=j==1?38:26,
                     flightTime=1.4f+j*.1f,style=j==1?2:j==0?0:3,color=new Color(1,.65f+j*.08f,.25f),size=j==1?1.35f:1,seed=(uint)(seed+j+1),pattern="finale"});
-            result.Sort((a,b)=>(a.explosionTime-a.flightTime).CompareTo(b.explosionTime-b.flightTime));
-            return result;
+            result.Sort((a,b)=>a.explosionTime.CompareTo(b.explosionTime));
+            var selected=new List<FireworkCue>();
+            float lastExplosion=-100;int loudIndex=0;bool lastWasQuiet=false;
+            foreach(var cue in result)
+            {
+                float db=map.DbAt(cue.explosionTime);
+                bool quiet=db<map.averageDb;
+                // A quiet shot remains slow even if the music becomes louder
+                // before the next shot. This also handles the reverse transition.
+                if(cue.explosionTime-lastExplosion<((quiet || lastWasQuiet)?2.2f:.38f))continue;
+                if(quiet)
+                {
+                    cue.color=new Color(.2f,.85f,1f);cue.size=.58f;cue.style=0;
+                    cue.pattern="quiet-"+cue.pattern;
+                }
+                else
+                {
+                    cue.color=palette[loudIndex%palette.Length];cue.style=loudIndex%4;
+                    cue.size=Mathf.Lerp(.95f,1.35f,(loudIndex%4)/3f);
+                    cue.pattern="loud-"+cue.pattern;loudIndex++;
+                }
+                selected.Add(cue);lastExplosion=cue.explosionTime;lastWasQuiet=quiet;
+                // Layer two different colors/shapes on occasional loud accents.
+                if(!quiet && loudIndex%4==0)
+                {
+                    selected.Add(new FireworkCue { explosionTime=cue.explosionTime,
+                        position=new Vector3(-cue.position.x,0,cue.position.z),height=cue.height>29?22:35,
+                        size=1.2f,style=loudIndex%4,color=palette[loudIndex%palette.Length],
+                        flightTime=cue.flightTime+.1f,drift=-cue.drift,seed=cue.seed+7919,pattern=cue.pattern });
+                }
+            }
+            selected.Sort((a,b)=>(a.explosionTime-a.flightTime).CompareTo(b.explosionTime-b.flightTime));
+            return selected;
         }
         static float Range(System.Random r,float min,float max)=>min+(max-min)*(float)r.NextDouble();
     }
